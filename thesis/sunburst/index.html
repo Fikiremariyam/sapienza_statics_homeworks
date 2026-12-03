@@ -1,0 +1,415 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Statistics Against Stealth: Detecting the SolarWinds SUNBURST Backdoor | Statistics Notebook</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../../assets/css/theme.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="layout">
+
+    <aside class="sidebar">
+      <a href="../../index.html" class="brand">
+        <span class="brand-mark">σ²</span>
+        <span class="brand-text">Statistics<br><small>Notebook</small></span>
+      </a>
+      <nav class="side-nav" aria-label="Thesis sections">
+        <a href="#abstract">Abstract</a>
+        <a href="#incident">1 · The incident</a>
+        <a href="#channel">2 · The DNS channel</a>
+        <a href="#methods">3 · Statistical tools</a>
+        <a href="#exp1">4 · Exp 1: names</a>
+        <a href="#exp2">5 · Exp 2: timing</a>
+        <a href="#exp3">6 · Exp 3: base rates</a>
+        <a href="#discussion">7 · Discussion</a>
+        <a href="#conclusion">8 · Conclusion</a>
+        <a href="#references">References</a>
+      </nav>
+      <div class="side-meta">
+        <span class="meta-label">Thesis</span>
+        <strong>Statistics in cybersecurity</strong>
+        <span class="meta-label">Student</span>
+        <strong>Fikiremariyam Babu Yalew</strong>
+      </div>
+      <button class="theme-toggle" type="button" aria-label="Toggle dark mode"></button>
+    </aside>
+
+    <main class="content thesis">
+
+      <header class="hw-header thesis-head">
+        <a href="../../index.html" class="back">← Statistics Notebook</a>
+        <p class="eyebrow">Thesis · Statistics (10628637) · Prof. Tommaso Gastaldi · A.Y. 2026/2027</p>
+        <h1>Statistics Against Stealth: Detecting the SolarWinds SUNBURST Backdoor</h1>
+        <p class="lead">An interactive summary of the thesis. Every experiment below runs live in your browser: move the sliders to see how the statistics behave.</p>
+        <div class="meta-row">
+          <span><b>Student</b> Fikiremariyam Babu Yalew</span>
+          <span><b>Matricola</b> 2299911</span>
+          <span><b>Programme</b> MSc in Cybersecurity, Faculty I3S, Sapienza University of Rome</span>
+        </div>
+      </header>
+
+      <!-- ================= ABSTRACT ================= -->
+      <section id="abstract" class="card abstract">
+        <h2>Abstract</h2>
+        <p>In 2020 attackers hid the SUNBURST backdoor in signed updates of SolarWinds Orion. Fewer than 18,000 organisations installed it, and it went unnoticed for about nine months. This thesis asks whether statistics could have revealed its DNS command-and-control traffic. Using simulated data built from the malware's published encoding and timing, it runs three experiments:</p>
+        <div class="kpis">
+          <a class="kpi" href="#exp1"><span class="kpi-n">90%</span><span class="kpi-t"><b>Names.</b> Shannon entropy detects about 90% of SUNBURST labels at a 1% false-positive rate (AUC 0.994). Chi-square fails.</span></a>
+          <a class="kpi" href="#exp2"><span class="kpi-n">0.36</span><span class="kpi-t"><b>Timing.</b> Random waits fool the coefficient of variation, but the quartile dispersion (QCD) puts SUNBURST in a narrow "beacon band".</span></a>
+          <a class="kpi" href="#exp3"><span class="kpi-n">1 / yr</span><span class="kpi-t"><b>Base rates.</b> Per lookup, only 1 alarm in 8,000 is real. Combining evidence per host and domain cuts ~100,000 false alarms a day to about one a year.</span></a>
+        </div>
+        <p class="muted small">The data is simulated, because real DNS logs from victims are not public. The SUNBURST side follows the published encoding and timing; the benign side reflects stated assumptions (see <a href="#discussion">Limitations</a>). The live simulations on this page use the same design as the thesis code but run in JavaScript, so their numbers are close to, not identical with, the thesis tables, which are shown next to each demo.</p>
+      </section>
+
+      <!-- ================= 1 INCIDENT ================= -->
+      <section id="incident">
+        <h2><span class="sec-n">1</span>The incident: a supply-chain attack</h2>
+        <p>Instead of breaking into each victim, the attackers broke into the software vendor. A build-time implant (SUNSPOT) swapped a backdoored DLL into Orion during compilation, SolarWinds signed it with its own certificate, and customers installed it themselves. Signatures could not catch it: the code was legitimately signed and nobody knew what to look for.</p>
+        <div class="timeline">
+          <div class="tl-item"><span class="tl-date">Sep 2019</span><span class="tl-text">First suspicious activity in the SolarWinds network</span></div>
+          <div class="tl-item"><span class="tl-date">Oct 2019</span><span class="tl-text">Harmless test code inserted into an Orion build</span></div>
+          <div class="tl-item"><span class="tl-date">20 Feb 2020</span><span class="tl-text">The real backdoor is inserted at build time</span></div>
+          <div class="tl-item hot"><span class="tl-date">24 Mar 2020</span><span class="tl-text">Infected DLL signed; versions 2019.4 HF5 to 2020.2.1 released (Mar–Jun)</span></div>
+          <div class="tl-item gap"><span class="tl-date">Mar–Dec 2020</span><span class="tl-text"><b>~9 months undetected.</b> The evidence sits in every victim's DNS logs.</span></div>
+          <div class="tl-item hot"><span class="tl-date">8 Dec 2020</span><span class="tl-text">FireEye announces its own breach and the theft of its red-team tools</span></div>
+          <div class="tl-item"><span class="tl-date">13 Dec 2020</span><span class="tl-text">FireEye publishes SUNBURST; CISA Emergency Directive 21-01 orders Orion offline</span></div>
+          <div class="tl-item"><span class="tl-date">Dec 2020</span><span class="tl-text">Kill switch: avsvmcloud[.]com pointed to a Microsoft IP range, so beacons shut themselves off</span></div>
+        </div>
+        <div class="facts">
+          <div><strong>~33,000</strong><span>Orion customers</span></div>
+          <div><strong>&lt; 18,000</strong><span>installed an infected version</span></div>
+          <div><strong>a small set</strong><span>selected for stage 2 (US agencies, tech, telecom)</span></div>
+          <div><strong>APT29</strong><span>attribution</span></div>
+        </div>
+      </section>
+
+      <!-- ================= 2 CHANNEL ================= -->
+      <section id="channel">
+        <h2><span class="sec-n">2</span>How SUNBURST talked: data hidden in DNS names</h2>
+        <p>After a dormant period of 12–14 days, SUNBURST looked up subdomains of <code>avsvmcloud[.]com</code> that imitate cloud services. The leftmost label carried data: an encrypted victim ID and the victim's internal Active Directory domain, encoded by a domain generation algorithm (DGA).</p>
+
+        <div class="card anatomy">
+          <div class="query" id="anatQuery"></div>
+          <div class="anat-legend">
+            <span><i class="seg seg-h"></i>Header (15 chars): victim ID, XOR + base32</span>
+            <span><i class="seg seg-m"></i>Part marker (1 char)</span>
+            <span><i class="seg seg-p"></i>Payload: internal AD domain, encoded</span>
+            <span><i class="seg seg-s"></i>Cloud-looking suffix</span>
+          </div>
+        </div>
+
+        <div class="card encoder">
+          <h3>Try the encoder</h3>
+          <p class="muted small">This uses the published substitution table <code>rq3gsalt6u1iyfzop572d49bnx8cvmkewhj</code>: each character is replaced by the one four places to its right. Domains with capital letters use a custom base32 alphabet (<code>ph2eifo3n5utg1j8d94qrvbmk0sal76c</code>) with the prefix <code>00</code>. Check: <code>domain</code> → <code>n2huov</code>.</p>
+          <div class="controls">
+            <label>Victim's internal domain <input type="text" id="encIn" value="corp.acme.local" spellcheck="false"></label>
+            <button class="btn small ghost" id="encNew">New victim ID</button>
+          </div>
+          <div class="enc-out" id="encOut"></div>
+        </div>
+
+        <p>The disguise worked against a human reading logs, but three properties stay <strong>measurable</strong>. Each one becomes an experiment:</p>
+        <div class="three">
+          <a href="#exp1" class="card mini"><span class="pill">Exp 1</span><h4>The names look random</h4><p>An encoded payload has a character distribution unlike hostnames people choose.</p></a>
+          <a href="#exp2" class="card mini"><span class="pill">Exp 2</span><h4>The rhythm is too regular</h4><p>Waits drawn from 30–120 minutes are more regular than human traffic, even with jitter.</p></a>
+          <a href="#exp3" class="card mini"><span class="pill">Exp 3</span><h4>The evidence repeats</h4><p>One host makes many such queries to one rare domain, so weak clues can be combined.</p></a>
+        </div>
+      </section>
+
+      <!-- ================= 3 METHODS ================= -->
+      <section id="methods">
+        <h2><span class="sec-n">3</span>Statistical tools</h2>
+        <p>Each detector turns an observation (a DNS name, a list of timestamps) into one number, a score, and raises an alarm when the score passes a threshold.</p>
+        <div class="method-grid">
+          <div class="card method">
+            <h4>Shannon entropy</h4>
+<div class="formula">H = − Σᵢ pᵢ · log₂ pᵢ   (bits/char)</div>
+            <p>How unpredictable the next character is. Maximum log₂ k for k equally likely symbols: 4 bits for hex, 5 for base32. The plug-in estimate is biased down for short strings, so it grows with length.</p>
+          </div>
+          <div class="card method">
+            <h4>Chi-square goodness of fit</h4>
+<div class="formula">χ² = Σᵢ (Oᵢ − Eᵢ)² / Eᵢ,   Eᵢ = n·qᵢ</div>
+            <p>Distance between a label's character counts and those of normal hostnames (the Homework 7 test, applied to one row). Short labels break the χ² approximation, so the threshold is set from data.</p>
+          </div>
+          <div class="card method">
+            <h4>Bigram likelihood ratio</h4>
+<div class="formula">Λ = Σⱼ log P_M(cⱼ|cⱼ₋₁) − log P_B(cⱼ|cⱼ₋₁)</div>
+            <p>A first-order Markov model of malicious (M) vs benign (B) names with Laplace smoothing. By Neyman–Pearson, thresholding the true ratio is the most powerful test.</p>
+          </div>
+          <div class="card method">
+            <h4>Errors, ROC and AUC</h4>
+<div class="formula">FPR = α (Type I)    TPR = 1 − β (power)
+AUC = P(score_M &gt; score_B)</div>
+            <p>The ROC curve plots TPR against FPR over all thresholds. Only its far left matters in practice.</p>
+          </div>
+          <div class="card method">
+            <h4>Bayes and base rates</h4>
+<div class="formula">P(M | alarm) = TPR·π / (TPR·π + FPR·(1 − π))</div>
+            <p>When π is tiny, false alarms dominate. In odds form, independent pieces of evidence add their log-likelihood ratios (the Homework 8 updating).</p>
+          </div>
+          <div class="card method">
+            <h4>CV vs QCD of the gaps</h4>
+<div class="formula">CV  = s / x̄
+QCD = (Q₃ − Q₁) / (Q₃ + Q₁)</div>
+            <p>Periodic: both 0. Poisson: CV = 1, QCD = ln 3 / ln(16/3) ≈ 0.66. Uniform 30–120 min: CV ≈ 0.35, QCD = 0.30. The QCD ignores the outer 25% on each side.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================= EXP 1 ================= -->
+      <div class="part-divider"><span>Experiment 1</span>Do the names look random?</div>
+      <section id="exp1">
+        <h2><span class="sec-n">4</span>Detecting SUNBURST-style subdomains</h2>
+        <p class="answer"><strong>Result:</strong> entropy alone, which needs no knowledge of the attack, flags about 90% of SUNBURST labels while flagging 1% of benign ones. Chi-square has a respectable AUC but detects almost nothing at usable thresholds, because benign machine-generated names are just as "unusual".</p>
+        <p>The browser generates 20,000 benign labels (85% human-chosen like <code>login-eu</code>, <code>web01</code>; 15% machine-generated like hex hashes and CDN IDs) and 5,000 SUNBURST labels from the encoder above, then tests on half of each.</p>
+
+        <div class="card controls-card">
+          <div class="controls">
+            <label>Score
+              <select id="e1Score">
+                <option value="ent">Shannon entropy (unsupervised)</option>
+                <option value="chi">Chi-square distance (unsupervised)</option>
+              </select>
+            </label>
+            <label>Allowed false-positive rate <input type="range" id="e1Fpr" min="-3" max="-1" step="0.01" value="-2"> <output id="e1FprOut">1.00%</output></label>
+            <label>Machine-generated benign share
+              <select id="e1Mix"><option value="0">0%</option><option value="0.15" selected>15%</option><option value="0.30">30%</option></select>
+            </label>
+          </div>
+        </div>
+
+        <div class="viz-grid wide-narrow">
+          <div class="card viz">
+            <canvas id="e1Hist" width="620" height="340"></canvas>
+            <span class="legend"><i class="sw g-h"></i>human-chosen benign <i class="sw g-mb"></i>machine-generated benign <i class="sw g-sb"></i>SUNBURST <i class="sw thr"></i>threshold</span>
+          </div>
+          <div class="card viz">
+            <canvas id="e1Roc" width="360" height="340"></canvas>
+            <span class="legend"><i class="sw ent"></i>entropy <i class="sw chi"></i>chi-square · log FPR axis</span>
+          </div>
+        </div>
+        <div class="readout">
+          <div><span>AUC</span><strong id="e1Auc">–</strong></div>
+          <div><span>SUNBURST detected (TPR)</span><strong id="e1Tpr">–</strong></div>
+          <div><span>threshold</span><strong id="e1Thr">–</strong></div>
+          <div><span>machine-generated benign flagged</span><strong id="e1Mb">–</strong></div>
+          <div><span>human-chosen benign flagged</span><strong id="e1Hb">–</strong></div>
+        </div>
+
+        <div class="card tryit">
+          <h3>Score your own label</h3>
+          <div class="controls">
+            <label><input type="text" id="e1Try" value="7cbtailjomqle1pjvr2d32i2voe60ce2" spellcheck="false"></label>
+            <span class="chips">
+              <button class="chip" data-l="teams">teams</button>
+              <button class="chip" data-l="telemetrysmtp">telemetrysmtp</button>
+              <button class="chip" data-l="1612dd272d1371c1">1612dd272d1371c1</button>
+              <button class="chip" data-l="doa5lqsaj08xui">doa5lqsaj08xui</button>
+              <button class="chip" data-l="hr3nhn1vm7j73deb0t2st">hr3nhn1vm7j73deb0t2st</button>
+            </span>
+          </div>
+          <div id="e1TryOut" class="try-out"></div>
+        </div>
+
+        <h3 class="sub">Thesis results (Python, test set of 10,000 benign and 2,500 SUNBURST labels)</h3>
+        <div class="table-wrap">
+          <table class="data">
+            <tr><th>Score</th><th>Needs SUNBURST examples?</th><th>AUC</th><th>TPR at 1% FPR</th><th>TPR at 0.1% FPR</th></tr>
+            <tr class="hl"><td>Entropy</td><td>No</td><td>0.994</td><td>89.7%</td><td>76.0%</td></tr>
+            <tr><td>Chi-square distance</td><td>No</td><td>0.887</td><td>1.7%</td><td>0.1%</td></tr>
+            <tr><td>Benign-only bigram score</td><td>No</td><td>0.984</td><td>35.9%</td><td>4.9%</td></tr>
+            <tr><td>Bigram likelihood ratio</td><td>Yes</td><td>0.9995</td><td>98.6%</td><td>92.3%</td></tr>
+            <tr><td>Combined (logistic regression)</td><td>Yes</td><td>0.9998</td><td>99.7%</td><td>97.0%</td></tr>
+          </table>
+        </div>
+        <ul class="tight">
+          <li><strong>A high AUC can hide a weak detector.</strong> Chi-square's median is 69.9 for SUNBURST and 70.7 for machine-generated benign labels: it knows both are "not human", but cannot tell them apart.</li>
+          <li><strong>Entropy works for a structural reason.</strong> Hex labels can never exceed 4 bits; SUNBURST's base32 alphabet allows 5, and its labels are longer (random 32-symbol strings average 2.79 bits at 8 characters, 3.57 at 16, 4.19 at 32).</li>
+          <li><strong>Knowing the attacker helps only after the fact.</strong> Supervised scores reach 97% at 0.1% FPR (96.2–97.2% over five seeds), useful for searching old logs.</li>
+          <li><strong>Testing on easy data is a trap.</strong> Switch the benign mix to 0% above: every method looks excellent. In the thesis, chi-square goes from 61.4% to 1.7% when 15% of benign names are machine-generated, while entropy only drops from 92.0% to 89.7%.</li>
+        </ul>
+      </section>
+
+      <!-- ================= EXP 2 ================= -->
+      <div class="part-divider"><span>Experiment 2</span>Is the rhythm too regular?</div>
+      <section id="exp2">
+        <h2><span class="sec-n">5</span>Detecting beaconing from inter-arrival times</h2>
+        <p class="answer"><strong>Result:</strong> SUNBURST's random waits defeat the coefficient of variation, because a few 7–9-hour waits inflate the standard deviation. The quartile-based QCD ignores them and places every SUNBURST pair in a narrow band between periodic software and human activity.</p>
+        <p>One simulated week for 2,200 (host, domain) pairs: 1,000 human-driven (weekdays 08–18, Poisson sessions), 400 Poisson background, 600 periodic updaters (5–240 min, ±3%), and 200 SUNBURST beacons (waits of 30–120 min, 1–3 min in 10% of cases, and 420–540 min after errors).</p>
+
+        <div class="card viz">
+          <canvas id="e2Strip" width="900" height="210"></canvas>
+          <p class="caption">48 hours of lookups for one example pair of each kind. SUNBURST is neither metronome-regular nor bursty.</p>
+        </div>
+
+        <div class="card controls-card">
+          <div class="controls">
+            <label>Share of 420–540 min "error" waits <input type="range" id="e2Err" min="0" max="0.10" step="0.005" value="0.02"> <output id="e2ErrOut">2.0%</output></label>
+            <button class="btn small ghost" id="e2New">New simulation</button>
+          </div>
+        </div>
+        <div class="viz-grid two">
+          <div class="card viz">
+            <canvas id="e2Scatter" width="460" height="380"></canvas>
+            <span class="legend"><i class="dot g-h"></i>human <i class="dot g-bg"></i>Poisson background <i class="dot g-per"></i>periodic <i class="dot g-sb"></i>SUNBURST <i class="sw band"></i>beacon band 0.15 &lt; QCD &lt; 0.50</span>
+          </div>
+          <div class="card">
+            <h4 class="mt0">Which rule catches SUNBURST?</h4>
+            <p class="small muted">Share of pairs flagged by each rule: "CV &lt; 0.6" (low variation) or the QCD beacon band 0.15 &lt; QCD &lt; 0.50.</p>
+            <div id="e2Table" class="table-wrap"></div>
+            <div class="readout">
+              <div><span>median CV of SUNBURST</span><strong id="e2Cv">–</strong></div>
+              <div><span>median QCD of SUNBURST</span><strong id="e2Qcd">–</strong></div>
+            </div>
+            <p class="small muted">Move the slider: a few percent of rare long waits drags the CV from "clearly regular" to "looks random", while the QCD barely moves. Thesis medians: CV 0.49 / 0.86 / 1.07 at 0% / 2% / 5% error waits; QCD 0.36 in all three.</p>
+          </div>
+        </div>
+        <ul class="tight">
+          <li><strong>The lesson of robust statistics:</strong> when an attacker can add a few extreme values, means and variances can be steered; ranks and quantiles are much harder to steer.</li>
+          <li><strong>Limits:</strong> the perfect separation is a property of the simulation. Real software with random back-off (say 30–120 min retries) would land in the same band, and a pair needs about two days of traffic before its quartiles are reliable. Timing is best used as independent extra evidence, which is Experiment 3.</li>
+        </ul>
+      </section>
+
+      <!-- ================= EXP 3 ================= -->
+      <div class="part-divider"><span>Experiment 3</span>Are the alarms worth reading?</div>
+      <section id="exp3">
+        <h2><span class="sec-n">6</span>The base-rate problem</h2>
+        <p class="answer"><strong>Result:</strong> at a base rate of about 1.4 malicious lookups per million, a detector with 90% TPR and 1% FPR is useless on its own: about 1 alarm in 8,000 is real. Judging the <em>entity</em> (a host talking to a domain) and combining repetition, rarity and timing brings false alarms from about 100,000 a day to roughly one a year.</p>
+
+        <h3 class="sub">6.1 One lookup at a time: Bayes' theorem</h3>
+        <p>Simulated network: 10,000 hosts × 300 parent domains ≈ 14 million lookups a day, one of which is an infected Orion server making about 19 SUNBURST lookups.</p>
+        <div class="viz-grid wide-narrow">
+          <div class="card">
+            <div class="controls stack">
+              <label>Detector TPR <input type="range" id="e3Tpr" min="0.5" max="1" step="0.001" value="0.897"> <output id="e3TprOut"></output></label>
+              <label>Detector FPR <input type="range" id="e3Fpr" min="-5" max="-1" step="0.01" value="-2"> <output id="e3FprOut"></output></label>
+              <label>Lookups per day <input type="range" id="e3N" min="5" max="8" step="0.01" value="7.146"> <output id="e3NOut"></output></label>
+              <label>SUNBURST lookups per day <input type="range" id="e3K" min="1" max="200" step="1" value="19"> <output id="e3KOut"></output></label>
+            </div>
+            <div class="formula" id="e3Formula"></div>
+          </div>
+          <div class="card viz">
+            <canvas id="e3Bars" width="380" height="300"></canvas>
+            <div class="big-stat"><span>Share of alarms that are real</span><strong id="e3Prec">–</strong><em id="e3OneIn"></em></div>
+          </div>
+        </div>
+        <p class="small muted">This is the same effect often used to explain why Target's staff did not act on its malware alarms before the 2013 card breach: when attacks are rare, most alarms are false and people learn to ignore them.</p>
+
+        <h3 class="sub">6.2 Combining evidence about the same host and domain</h3>
+        <div class="stages">
+          <div class="stage"><span class="st-n">1</span><b>Name</b> entropy above the 1% FPR threshold</div>
+          <div class="stage"><span class="st-n">2</span><b>Repetition</b> ≥ 5 different flagged names from one host to one parent domain in a day</div>
+          <div class="stage"><span class="st-n">3</span><b>Rarity</b> parent domain contacted by at most 2 hosts that day</div>
+          <div class="stage"><span class="st-n">4</span><b>Timing</b> a week of lookups inside the beacon band (Exp 2)</div>
+        </div>
+        <div class="card viz">
+          <canvas id="e3Funnel" width="900" height="340"></canvas>
+          <div class="controls">
+            <label class="toggle"><input type="checkbox" id="e3Indep"> Show the naive estimate that assumes false positives are independent</label>
+          </div>
+          <p class="caption">False alarms per day on a log scale (thesis simulation, 20 days). The real SUNBURST pair passed stages 1–3 on all 20 days. After rarity, 1.85 false alarms a day remain (0 to 4) and about 35% of alarms are real. No benign pair out of 2,000 fell in the timing band, so the rule of three bounds that stage's false-positive rate at 3/2,000 = 0.15%, giving at most about 0.003 false alarms a day.</p>
+        </div>
+
+        <div class="card trap">
+          <h3>The independence trap</h3>
+          <p>The first version of the simulation flagged each benign lookup independently with the average false-positive rate and predicted <strong>0.1</strong> false alarms a day after stage 2. With realistic correlation (3% of machine-label services have hash-like names that trip entropy 80% of the time, same average rate) stage 2 lets through about <strong>1,430</strong>. The flag counts are <strong>overdispersed</strong> (closer to beta-binomial than binomial), and adding log-likelihood ratios is only valid for conditionally independent evidence.</p>
+          <div class="viz-grid two">
+            <div>
+              <canvas id="e3Trap" width="460" height="260"></canvas>
+            </div>
+            <div>
+              <div class="controls stack">
+                <label>Lookups per pair n <input type="range" id="trN" min="5" max="40" step="1" value="20"> <output id="trNOut"></output></label>
+                <label>Share of "hash-like" pairs f <input type="range" id="trF" min="0" max="0.012" step="0.0005" value="0.003"> <output id="trFOut"></output></label>
+              </div>
+              <p class="small muted">Same average flag rate p̄ = 1% in both models. Binomial: every pair has p = 1%. Mixture: a share f of pairs has p = 80%, the rest has a lower p so the mean stays 1%. The chart shows P(≥ 5 flags out of n) for a single pair.</p>
+              <div class="readout">
+                <div><span>independent (binomial)</span><strong id="trBin">–</strong></div>
+                <div><span>correlated (mixture)</span><strong id="trMix">–</strong></div>
+                <div><span>ratio</span><strong id="trRatio">–</strong></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================= DISCUSSION ================= -->
+      <section id="discussion">
+        <h2><span class="sec-n">7</span>Discussion</h2>
+        <div class="viz-grid three-col">
+          <div class="card mini">
+            <h4>Why it was missed in practice</h4>
+            <ul class="tight">
+              <li>DNS history back to April 2020 was often not kept.</li>
+              <li>The infected host was a monitoring server, usually allowlisted.</li>
+              <li>About 19 lookups a day among millions: visible only per entity.</li>
+              <li>Attackers selected few stage-2 victims and mimicked Orion telemetry.</li>
+            </ul>
+          </div>
+          <div class="card mini">
+            <h4>Limitations</h4>
+            <ul class="tight">
+              <li>All three experiments use simulated traffic; the benign side is assumed.</li>
+              <li>Mixing shares (error waits, hash-like services) are my choices; some sensitivity tested.</li>
+              <li>Supervised results are an upper bound (same generator for train and test).</li>
+              <li>Independence between stages 3–4 and the name score is assumed.</li>
+            </ul>
+          </div>
+          <div class="card mini">
+            <h4>How an attacker could respond</h4>
+            <ul class="tight">
+              <li>Dictionary-word names lower entropy, but carry less data per query.</li>
+              <li>Human-like timing slows the attack.</li>
+              <li>Hiding in popular cloud services defeats rarity, at a cost.</li>
+              <li>Prefer features that are expensive to fake: rarity, domain age (avsvmcloud[.]com was registered in 2018 and woke up in March 2020).</li>
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================= CONCLUSION ================= -->
+      <section id="conclusion">
+        <h2><span class="sec-n">8</span>Conclusion</h2>
+        <p>SUNBURST beat signature-based security, but its behaviour left statistical traces that simple, well-understood tools can measure. Three lessons follow for applying statistics to security:</p>
+        <ol class="lessons">
+          <li><strong>The unit of analysis is the entity</strong>, a host talking to a domain over days, not the single event.</li>
+          <li><strong>Judge a detector by its precision at a realistic base rate</strong>, not by AUC.</li>
+          <li><strong>Prefer robust, quantile-based statistics</strong> in adversarial settings: an attacker can steer means and variances with a few extreme values.</li>
+        </ol>
+        <p class="muted small">The thesis code (data_gen.py, exp1.py, exp2.py, exp3.py) uses fixed random seeds, so every number in the written thesis can be reproduced.</p>
+      </section>
+
+      <!-- ================= REFERENCES ================= -->
+      <section id="references">
+        <h2>References</h2>
+        <ol class="refs">
+          <li>CISA (2020). CISA Issues Emergency Directive to Mitigate the Compromise of SolarWinds Orion Network Management Products. 13 December 2020.</li>
+          <li>Cloudflare (2020). A quirk in the SUNBURST DGA algorithm. 18 December 2020.</li>
+          <li>CrowdStrike (2021). SUNSPOT: An Implant in the Build Process.</li>
+          <li>FireEye (2020a). Unauthorized Access of FireEye Red Team Tools. 8 December 2020.</li>
+          <li>FireEye (2020b). Highly Evasive Attacker Leverages SolarWinds Supply Chain to Compromise Multiple Global Victims With SUNBURST Backdoor. 13 December 2020.</li>
+          <li>iTnews (2020). FireEye, GoDaddy and Microsoft flick SolarWinds SUNBURST 'killswitch'.</li>
+          <li>Krebs, B. (2020). SolarWinds Hack Could Affect 18K Customers. KrebsOnSecurity, 15 December 2020.</li>
+          <li>Netresec (2020). Reassembling Victim Domain Fragments from SUNBURST DNS.</li>
+          <li>Netresec (2021a). Finding Targeted SUNBURST Victims with pDNS.</li>
+          <li>Netresec (2021b). Robust Indicators of Compromise for SUNBURST.</li>
+          <li>Prevasio (2020). Sunburst Backdoor, Part II: DGA &amp; The List of Victims.</li>
+          <li>SolarWinds (2021). New Findings From Our Investigation of SUNBURST. 11 January 2021.</li>
+          <li>The Register (2014). Target ignored hacker alarms as crooks took 40m credit cards. 14 March 2014.</li>
+          <li>Unit 42 (2021). Strategically Aged Domain Detection: Capture APT Attacks With DNS Traffic Trends. Palo Alto Networks.</li>
+        </ol>
+      </section>
+
+      <footer class="hw-footer">
+        <p>Thesis · Statistics · MSc Cybersecurity, Sapienza University of Rome · Fikiremariyam Babu Yalew · <span data-year></span></p>
+      </footer>
+    </main>
+  </div>
+
+  <script src="../../assets/js/main.js"></script>
+  <script src="script.js"></script>
+</body>
+</html>
